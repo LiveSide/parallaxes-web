@@ -24,6 +24,15 @@
   a.rand:hover { border-color:var(--accent) }
   .klein { font-size:.82rem; margin-top:1.4rem }
   .klein a { color:var(--accent) }
+  .vor { background:#0f1013; border:1px solid var(--border); border-radius:10px;
+    padding:1rem 1.1rem; margin:1.2rem 0 .4rem }
+  .vor h2 { margin:0 0 .2rem; font-size:1.05rem; color:var(--text-0) }
+  .vor .zahl { font-size:.82rem; color:var(--text-1); margin:0 0 .8rem }
+  .vor ul { list-style:none; margin:0; padding:0 }
+  .vor li { padding:.5rem 0; border-top:1px solid var(--border) }
+  .vor li strong { display:block; font-size:.9rem; color:var(--text-0); font-weight:600 }
+  .vor li span { font-size:.82rem; color:var(--text-1); line-height:1.5 }
+  .vor .von { font-size:.8rem; color:var(--text-1); margin:.8rem 0 0 }
 </style>
 </head>
 <body>
@@ -43,6 +52,8 @@
     <p>Wenn Parallaxes installiert ist, springt es gleich auf und zeigt dir, was
     in der Kategorie steckt. Übernommen wird erst auf deinen Klick.</p>
   </div>
+
+  <div id="vorschau" hidden></div>
 
   <div class="knoepfe" id="knoepfe" hidden>
     <a class="knopf haupt" id="inApp" href="#">In Parallaxes öffnen</a>
@@ -83,6 +94,76 @@
       "<p>Parallaxes sollte sich geöffnet haben und die Kategorie zeigen. Falls " +
       "nicht, hast du es vielleicht nicht installiert.</p>";
   }, 1500);
+
+  /*
+    Vorschau direkt hier, ohne Parallaxes.
+
+    Die Nutzlast steckt vollstaendig im Link: base64url, darin deflateRaw,
+    darin JSON. Der Browser kann das selbst auspacken - und dann muss niemand
+    die Anwendung installieren, nur um zu sehen, was ihm da geschickt wurde.
+
+    Faellt irgendetwas davon aus, bleibt es beim Text darueber. Eine Vorschau
+    ist schoen, aber der Link funktioniert auch ohne sie.
+  */
+  (async function zeigeInhalt() {
+    if (typeof DecompressionStream !== "function") return;
+    try {
+      var b64 = daten.replace(/-/g, "+").replace(/_/g, "/");
+      while (b64.length % 4) b64 += "=";
+      var roh = Uint8Array.from(atob(b64), function (c) { return c.charCodeAt(0); });
+
+      var strom = new Blob([roh]).stream().pipeThrough(new DecompressionStream("deflate-raw"));
+      var text = await new Response(strom).text();
+      var k = JSON.parse(text);
+      if (!k || typeof k.name !== "string") return;
+
+      var rubriken = Array.isArray(k.rubriken) ? k.rubriken : [];
+      var kosten = (rubriken.length + ((k.include || []).length > 0 ? 1 : 0)) * 100;
+
+      function sicher(s) {
+        return String(s).replace(/[&<>"']/g, function (z) {
+          return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[z];
+        });
+      }
+
+      var teile = [];
+      teile.push('<div class="vor">');
+      teile.push("<h2>" + sicher(k.name) + "</h2>");
+      teile.push(
+        '<p class="zahl">' +
+          (rubriken.length === 0
+            ? "Ohne Unterkategorien"
+            : rubriken.length + (rubriken.length === 1 ? " Unterkategorie" : " Unterkategorien")) +
+          " · erster Suchlauf rund " + kosten + " Einheiten</p>"
+      );
+
+      if ((k.include || []).length > 0) {
+        teile.push(
+          "<li><strong>Eigene Suchbegriffe</strong><span>" +
+            sicher(k.include.join(", ")) + "</span></li>"
+        );
+      }
+
+      teile.push("<ul>");
+      rubriken.forEach(function (r) {
+        var zeile = sicher((r.include || []).join(", ")) || "ohne Suchbegriffe";
+        if ((r.exclude || []).length > 0) zeile += " · ohne: " + sicher(r.exclude.join(", "));
+        teile.push("<li><strong>" + sicher(r.name) + "</strong><span>" + zeile + "</span></li>");
+      });
+      teile.push("</ul>");
+
+      if (k.nickname) {
+        teile.push('<p class="von">Laut Absender von ' + sicher(k.nickname) + ".</p>");
+      }
+      teile.push("</div>");
+
+      var kasten = document.getElementById("vorschau");
+      kasten.innerHTML = teile.join("");
+      kasten.hidden = false;
+    } catch (e) {
+      // Vorschau nicht moeglich - der Link bleibt trotzdem gueltig.
+    }
+  })();
 })();
 </script>
 </body>
